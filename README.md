@@ -6,6 +6,7 @@
 * [Installation](#installation)
 * [How to use](#how-to-use)
     + [Wiring the middleware](#wiring-the-middleware)
+    + [Reusing an inbound identifier](#reusing-an-inbound-identifier)
     + [Configuring a custom provider](#configuring-a-custom-provider)
     + [Propagating to outbound boundaries](#propagating-to-outbound-boundaries)
     + [Emitting correlated logs](#emitting-correlated-logs)
@@ -16,11 +17,10 @@
 ## Overview
 
 Provides a PSR-15 middleware that guarantees every inbound HTTP request carries a correlation identifier. When the
-incoming request already includes a `Correlation-Id` header, the value is reused. Otherwise, a new identifier is
-generated through a configurable provider (UUID v7 by default). The correlation ID is exposed as the request
-attribute `correlationId`, is available through `CorrelationIdMiddleware::correlationId()` for outbound
-propagation, and is echoed back through the `Correlation-Id` response header for end-to-end tracing across
-services.
+incoming request already includes a `Correlation-Id` header with a safe value, the value is reused. Otherwise, a new
+identifier is generated through a configurable provider (UUID v7 by default). The correlation ID is exposed as the
+request attribute `correlationId`, is available through `CorrelationIdMiddleware::correlationId()` for outbound
+propagation, and is echoed back through the `Correlation-Id` response header for end-to-end tracing across services.
 
 The library also ships `CorrelatedLogger`, a PSR-3 `LoggerInterface` decorator that reads the correlation ID at
 each log write and attaches it to the log context under the `correlation_id` key. This produces structured logs
@@ -71,6 +71,32 @@ $response = $middleware->process(
 # The response carries the generated correlation ID on the Correlation-Id header.
 $response->getHeaderLine('Correlation-Id');
 ```
+
+### Reusing an inbound identifier
+
+The client chooses the value of the header, and the value travels to log entries, outbound requests, and the response.
+It is reused only when both conditions hold. Spaces around the value are ignored.
+
+| Condition  | Rule                                                                         |
+|------------|------------------------------------------------------------------------------|
+| Length     | From 1 to 255 characters.                                                    |
+| Characters | ASCII letters, digits, and `-` `_` `.` `:` `;` `/` `+` `=` `@` `\|` `#` `~`. |
+
+Any other value is replaced by a generated identifier. The request is never refused and no exception is raised. The rule
+covers the identifiers in common use:
+
+| Identifier                  | Example                                                   |
+|-----------------------------|-----------------------------------------------------------|
+| UUID                        | `0199c0de-7b1c-7f3a-9c55-2f6f0c1a4e77`                    |
+| ULID                        | `01ARZ3NDEKTSV4RRFFQ69G5FAV`                              |
+| Base64                      | `q83vEjRWeJA+/w==`                                        |
+| W3C `traceparent`           | `00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01` |
+| AWS load balancer trace     | `Root=1-67891233-abcdef012345678912345678`                |
+| Hierarchical request id     | `\|9e74f0e5-efc4-41b5-86d1-3524a43bd891.bcec871c_1.`      |
+| Name, dot, colon and number | `orders.api:42`                                           |
+
+A comma is not accepted, because a repeated header is read as its values joined by a comma, and neither one can be
+trusted as the identifier. Spaces, quotes, braces, `%`, and characters outside ASCII are not accepted either.
 
 ### Configuring a custom provider
 
@@ -154,7 +180,8 @@ $client->sendRequest($request);
 
 Decorates any PSR-3 logger once, at wiring time, with the correlation ID of the request in flight. Every log entry
 emitted anywhere in the application automatically carries the `correlation_id` context key, and entries emitted
-outside a request (boot, workers) simply omit the key.
+before any request was handled (boot) simply omit the key. In a long-running process, an entry emitted between two
+requests carries the identifier of the previous one.
 
 ```php
 <?php

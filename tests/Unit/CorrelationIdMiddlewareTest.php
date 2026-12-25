@@ -6,6 +6,7 @@ namespace Test\TinyBlocks\Http\CorrelationId\Unit;
 
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -17,6 +18,9 @@ use TinyBlocks\Http\CorrelationId\Internal\UuidCorrelationId;
 
 final class CorrelationIdMiddlewareTest extends TestCase
 {
+    private const string UUID_V7_PATTERN =
+        '/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i';
+
     public function testUsesCustomProvider(): void
     {
         /** @Given a fixed value the custom provider will return */
@@ -157,10 +161,9 @@ final class CorrelationIdMiddlewareTest extends TestCase
 
         /** @Then the generated value should match the UUID v7 format */
         $correlationId = $handler->capturedCorrelationId();
-        $uuidPattern = '/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i';
 
         self::assertNotNull($correlationId);
-        self::assertMatchesRegularExpression($uuidPattern, $correlationId->toString());
+        self::assertMatchesRegularExpression(self::UUID_V7_PATTERN, $correlationId->toString());
     }
 
     public function testGeneratesCorrelationIdWhenHeaderIsMissing(): void
@@ -211,6 +214,25 @@ final class CorrelationIdMiddlewareTest extends TestCase
         /** @And the response should contain the generated Correlation-Id */
         self::assertTrue($response->hasHeader('Correlation-Id'));
         self::assertSame($correlationId->toString(), $response->getHeaderLine('Correlation-Id'));
+    }
+
+    #[DataProvider('reusedCorrelationIdsDataProvider')]
+    public function testReusesCorrelationIdWhenHeaderHasASafeShape(string $headerValue): void
+    {
+        /** @Given a request whose Correlation-Id header has the shape of a real identifier */
+        $request = new ServerRequest('GET', '/', ['Correlation-Id' => $headerValue]);
+
+        /** @And a handler that captures the request */
+        $handler = new CapturingHandler();
+
+        /** @When the middleware processes the request */
+        $response = CorrelationIdMiddleware::build()->process($request, $handler);
+
+        /** @Then the correlation ID is echoed unchanged */
+        self::assertSame($headerValue, $response->getHeaderLine('Correlation-Id'));
+
+        /** @And the handler receives it unchanged */
+        self::assertSame($headerValue, $handler->capturedCorrelationId()?->toString());
     }
 
     public function testCorrelationIdIsAssignedBeforeTheHandlerRuns(): void
@@ -276,6 +298,42 @@ final class CorrelationIdMiddlewareTest extends TestCase
 
         /** @Then the correlation ID of the request in flight should expose the latest value */
         self::assertSame('req-second', $middleware->correlationId()->toString());
+    }
+
+    #[DataProvider('refusedCorrelationIdsDataProvider')]
+    public function testGeneratesNewCorrelationIdWhenHeaderIsRefused(string $headerValue): void
+    {
+        /** @Given a request whose Correlation-Id header does not have a shape that can be reused */
+        $request = new ServerRequest('GET', '/', ['Correlation-Id' => $headerValue]);
+
+        /** @And a handler that captures the request */
+        $handler = new CapturingHandler();
+
+        /** @When the middleware processes the request */
+        $response = CorrelationIdMiddleware::build()->process($request, $handler);
+
+        /** @Then a generated correlation ID replaces the refused value */
+        self::assertMatchesRegularExpression(self::UUID_V7_PATTERN, $response->getHeaderLine('Correlation-Id'));
+
+        /** @And the handler receives the generated correlation ID */
+        self::assertSame($response->getHeaderLine('Correlation-Id'), $handler->capturedCorrelationId()?->toString());
+    }
+
+    public function testReusesCorrelationIdWhenHeaderIsPaddedWithSpaces(): void
+    {
+        /** @Given a request implementation that keeps the spaces around the Correlation-Id header */
+        $request = new class ('GET', '/') extends ServerRequest {
+            public function getHeaderLine(mixed $header): string
+            {
+                return '  req-abc-123  ';
+            }
+        };
+
+        /** @When the middleware processes the request */
+        $response = CorrelationIdMiddleware::build()->process($request, new CapturingHandler());
+
+        /** @Then the correlation ID is reused without the spaces */
+        self::assertSame('req-abc-123', $response->getHeaderLine('Correlation-Id'));
     }
 
     public function testCorrelationIdStartsEmptyBeforeAnyRequestIsHandled(): void
@@ -353,5 +411,47 @@ final class CorrelationIdMiddlewareTest extends TestCase
 
         /** @Then the correlation ID of the request in flight should expose the header value */
         self::assertSame($existingCorrelationId, $middleware->correlationId()->toString());
+    }
+
+    public static function reusedCorrelationIdsDataProvider(): array
+    {
+        return [
+            'UUID'                     => ['headerValue' => '0199c0de-7b1c-7f3a-9c55-2f6f0c1a4e77'],
+            'ULID'                     => ['headerValue' => '01ARZ3NDEKTSV4RRFFQ69G5FAV'],
+            'KSUID'                    => ['headerValue' => '0ujtsYcgvSTl8PAuAdqWYSMnLOv'],
+            'URN'                      => ['headerValue' => 'urn:uuid:f47ac10b-58cc-4372-a567-0e02b2c3d479'],
+            'Email like'               => ['headerValue' => 'job@worker~1'],
+            'Dot and colon'            => ['headerValue' => 'orders.api:42'],
+            'Base64 padded'            => ['headerValue' => 'q83vEjRWeJA+/w=='],
+            'Snake case word'          => ['headerValue' => 'request_id_42'],
+            'Single character'         => ['headerValue' => '0'],
+            'Longest accepted'         => ['headerValue' => str_repeat('a', 255)],
+            'AWS load balancer trace'  => [
+                'headerValue' => 'Self=1-67891234-12456789abcdef0123456789;Root=1-67891233-abcdef012345678912345678'
+            ],
+            'W3C trace context parent' => [
+                'headerValue' => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+            ],
+            'Hierarchical request id'  => [
+                'headerValue' => '|9e74f0e5-efc4-41b5-86d1-3524a43bd891.bcec871c_1.#'
+            ]
+        ];
+    }
+
+    public static function refusedCorrelationIdsDataProvider(): array
+    {
+        return [
+            'Quote'             => ['headerValue' => 'abc"def'],
+            'Percent sign'      => ['headerValue' => 'abc%0adef'],
+            'Inner tab'         => ['headerValue' => "abc\tdef"],
+            'Inner space'       => ['headerValue' => 'abc level=INFO'],
+            'Invalid UTF-8'     => ['headerValue' => "abc\xFF"],
+            'Valid UTF-8'       => ['headerValue' => 'pedido-é'],
+            'Curly braces'      => ['headerValue' => '${abc}'],
+            'Markup at start'   => ['headerValue' => '<b>abc'],
+            'Longer than 255'   => ['headerValue' => str_repeat('a', 256)],
+            'Repeated header'   => ['headerValue' => 'abc, def'],
+            'Comma without gap' => ['headerValue' => 'abc,def']
+        ];
     }
 }
