@@ -8,14 +8,18 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use TinyBlocks\Http\CorrelationId\Internal\InboundCorrelationId;
 use TinyBlocks\Http\CorrelationId\Internal\RequestScopedCorrelationId;
-use TinyBlocks\Http\CorrelationId\Internal\UuidCorrelationId;
 use TinyBlocks\Http\CorrelationId\Internal\UuidCorrelationIdProvider;
 
 /**
  * PSR-15 middleware that reads or generates a correlation identifier, exposes it as a request attribute
  * and through {@see CorrelationIdMiddleware::correlationId()}, and echoes it back through the
  * <code>Correlation-Id</code> response header for downstream tracing.
+ *
+ * <p>An inbound identifier is reused only when it has at most 255 characters, each one a letter, a digit,
+ * or one of <code>- _ . : ; / + = @ | # ~</code>. Any other value is replaced by a generated identifier and
+ * never fails the request.</p>
  */
 final readonly class CorrelationIdMiddleware implements MiddlewareInterface
 {
@@ -40,7 +44,7 @@ final readonly class CorrelationIdMiddleware implements MiddlewareInterface
      * Builds a CorrelationIdMiddleware from an optional correlation ID provider.
      *
      * @param CorrelationIdProvider $provider The strategy used to generate a new correlation ID when the
-     *                                        request carries none. Defaults to a UUID v7 provider.
+     *                                        request carries none that can be reused. Defaults to a UUID v7 provider.
      * @return CorrelationIdMiddleware The configured middleware instance.
      */
     public static function build(
@@ -51,10 +55,8 @@ final readonly class CorrelationIdMiddleware implements MiddlewareInterface
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $headerValue = trim($request->getHeaderLine(self::HEADER_NAME));
-        $correlationId = $headerValue !== ''
-            ? UuidCorrelationId::from(value: $headerValue)
-            : $this->provider->generate();
+        $correlationId = InboundCorrelationId::from(headerLine: $request->getHeaderLine(self::HEADER_NAME))
+            ->orGeneratedBy(provider: $this->provider);
 
         $request = $request->withAttribute(self::ATTRIBUTE_NAME, $correlationId);
         $this->correlationId->assign(correlationId: $correlationId);
