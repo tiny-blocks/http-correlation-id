@@ -23,7 +23,7 @@ final readonly class InboundCorrelationId
     public function orGeneratedBy(CorrelationIdProvider $provider): CorrelationId
     {
         return preg_match(self::REUSABLE_SHAPE, $this->value) === 1
-            ? UuidCorrelationId::from(value: $this->value)
+            ? ResolvedCorrelationId::from(value: $this->value)
             : $provider->generate();
     }
 }

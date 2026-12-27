@@ -29,6 +29,11 @@ final class CapturingHandler implements RequestHandlerInterface
         return !is_null($this->capturedRequest);
     }
 
+    public function capturedHeaderLine(string $name): string
+    {
+        return ($this->capturedRequest?->getHeaderLine($name) ?? '');
+    }
+
     public function capturedBodyContents(): string
     {
         if (is_null($this->capturedRequest)) {

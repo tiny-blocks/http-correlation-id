@@ -39,7 +39,7 @@
         "ergebnis/composer-normalize": "^2.54",
         "guzzlehttp/psr7": "^3.2",
         "infection/infection": "^0.35",
-        "phpstan/phpstan": "^2.3",
+        "phpstan/phpstan": "^2.4",
         "phpunit/phpunit": "^13.4",
         "slevomat/coding-standard": "^8.31",
         "squizlabs/php_codesniffer": "^4.0"
@@ -53,7 +53,7 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "Test\\TinyBlocks\\Http\\CorrelationId\\Unit\\": "tests/Unit/"
+            "Test\\TinyBlocks\\Http\\CorrelationId\\": "tests/"
         }
     },
     "config": {
