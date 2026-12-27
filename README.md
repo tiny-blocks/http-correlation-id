@@ -9,6 +9,7 @@
         - [Pipeline order](#pipeline-order)
     + [Configuring](#configuring)
         - [Custom provider](#custom-provider)
+        - [withHeaderName](#withheadername)
     + [Identifying](#identifying)
         - [Reused identifiers](#reused-identifiers)
         - [Generated identifiers](#generated-identifiers)
@@ -98,7 +99,7 @@ the instance that handles the request.
 #### Custom provider
 
 `build` takes a `CorrelationIdProvider`, which generates the identifiers in place of UUID v7. It is called only when the
-request has no identifier to reuse.
+request has no identifier to reuse. The value must be valid as a header, so without line breaks or control characters.
 
 ```php
 <?php
@@ -133,10 +134,23 @@ final readonly class OrderCorrelationIdProvider implements CorrelationIdProvider
 $middleware = CorrelationIdMiddleware::build(provider: new OrderCorrelationIdProvider());
 ```
 
+#### withHeaderName
+
+Returns a copy that uses another header in place of `Correlation-Id`, in requests and in responses. Use it behind a
+proxy that already identifies every request.
+
+```php
+$behindProxy = CorrelationIdMiddleware::build()->withHeaderName(headerName: 'X-Request-ID');
+$response = $behindProxy->process(new ServerRequest('GET', '/orders', ['X-Request-ID' => 'proxy-42']), $handler);
+echo $response->getHeaderLine('X-Request-ID'); # proxy-42
+```
+
+Raises `TinyBlocks\Http\CorrelationId\Exceptions\HeaderNameIsInvalid` when the name is not a token of RFC 9110.
+
 ### Identifying
 
-Every request ends up with one identifier, reused or generated. The `Correlation-Id` header of the response has the
-same one.
+Every request ends up with one identifier, reused or generated. It is in the `Correlation-Id` header of the request that
+the handler receives and of the response.
 
 #### Reused identifiers
 
@@ -184,8 +198,8 @@ Use the attribute `CorrelationIdMiddleware::ATTRIBUTE_NAME` in a handler or midd
 #### correlationId
 
 Use it in a service that does not have the request, such as an HTTP client or a message publisher. It always returns the
-same instance, so inject it only once. `toString()` reads the identifier of the last request that the middleware
-received, and an empty text before the first one.
+same instance, so inject it only once. `toString()` reads the identifier of the request being handled. Between two
+requests it reads the last one, and before the first request an empty text.
 
 ```php
 $correlationId = CorrelationIdMiddleware::build()->correlationId();
@@ -251,9 +265,10 @@ two requests carries the identifier of the last one.
 
 #### HTTP requests
 
-Set the `CorrelationIdMiddleware::HEADER_NAME` header on every request sent to another service.
-`TinyBlocks\Http\Client\HeaderSettingClient` of [tiny-blocks/http](https://github.com/tiny-blocks/http) decorates any
-PSR-18 client, and reads the value each time a request is sent. While the value is empty, it does not add the header.
+Set the `CorrelationIdMiddleware::HEADER_NAME` header, or the one of [withHeaderName](#withheadername), on every request
+sent to another service. `TinyBlocks\Http\Client\HeaderSettingClient` of
+[tiny-blocks/http](https://github.com/tiny-blocks/http) decorates any PSR-18 client, and reads the value each time a
+request is sent. While the value is empty, it does not add the header.
 
 ```php
 $client = HeaderSettingClient::with(client: $psr18Client, headerValues: [

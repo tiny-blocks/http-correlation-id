@@ -42,6 +42,6 @@ final class CorrelatedLogger extends AbstractLogger
             return;
         }
 
-        $this->logger->log($level, $message, [...$context, 'correlation_id' => $correlationId]);
+        $this->logger->log($level, $message, array_replace($context, ['correlation_id' => $correlationId]));
     }
 }
