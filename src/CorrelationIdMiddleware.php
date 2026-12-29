@@ -62,7 +62,7 @@ final readonly class CorrelationIdMiddleware implements MiddlewareInterface
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $correlationId = $this->header->readFrom(request: $request)->orGeneratedBy(provider: $this->provider);
+        $correlationId = ($this->header->readFrom(request: $request) ?? $this->provider->generate());
 
         $response = $this->correlationId->keptDuring(
             handler: $handler,
