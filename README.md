@@ -2,8 +2,6 @@
 
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/tiny-blocks/http-correlation-id/blob/main/LICENSE)
 
-Documentation: [tiny-blocks.github.io/http-correlation-id](https://tiny-blocks.github.io/http-correlation-id/)
-
 * [Overview](#overview)
 * [Installation](#installation)
 * [How to use](#how-to-use)
@@ -37,6 +35,8 @@ none, and returns it in the response.
 A PSR-3 logger decorator that adds the identifier to every log entry comes with it. The library does not send HTTP
 requests. To carry the identifier to other services, use it with a PSR-18 client, such as the one of
 [tiny-blocks/http](https://github.com/tiny-blocks/http).
+
+Documentation: [tiny-blocks.github.io/http-correlation-id](https://tiny-blocks.github.io/http-correlation-id/)
 
 ## Installation
 
