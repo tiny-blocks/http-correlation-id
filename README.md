@@ -2,6 +2,8 @@
 
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/tiny-blocks/http-correlation-id/blob/main/LICENSE)
 
+Documentation: [tiny-blocks.github.io/http-correlation-id](https://tiny-blocks.github.io/http-correlation-id/)
+
 * [Overview](#overview)
 * [Installation](#installation)
 * [How to use](#how-to-use)
