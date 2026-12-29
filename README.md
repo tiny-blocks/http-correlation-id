@@ -16,6 +16,7 @@
     + [Reading](#reading)
         - [Request attribute](#request-attribute)
         - [correlationId](#correlationid)
+        - [TextCorrelationId](#textcorrelationid)
     + [Logging](#logging)
         - [CorrelatedLogger](#correlatedlogger)
     + [Propagating](#propagating)
@@ -208,6 +209,25 @@ $correlationId->toString(); # An empty text, because no request was handled yet.
 
 **Do not use it when one process handles several requests at the same time.** See the [FAQ](#faq).
 
+#### TextCorrelationId
+
+Creates a `CorrelationId` from a text, where there is no request, as in a worker, a console command, or a test. It
+accepts the same characters as a [reused identifier](#reused-identifiers).
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\CorrelationId\TextCorrelationId;
+
+TextCorrelationId::from(value: 'req-abc-123')->toString(); # req-abc-123
+TextCorrelationId::tryFrom(value: 'two words');            # null
+```
+
+`from` raises `TinyBlocks\Http\CorrelationId\Exceptions\CorrelationIdIsInvalid` for any other text, without the text in
+the message.
+
 ### Logging
 
 #### CorrelatedLogger
@@ -281,8 +301,19 @@ $client = HeaderSettingClient::with(client: $psr18Client, headerValues: [
 Write the identifier in the message when you publish it, so its consumer can log with the same one.
 
 ```php
-$message = ['order_id' => 42, 'correlation_id' => $correlationId->toString()];
+$message = ['order_id' => 42, 'correlation_id' => $middleware->correlationId()->toString()];
 ```
+
+The consumer creates the identifier with [TextCorrelationId](#textcorrelationid), and a
+[CorrelatedLogger](#correlatedlogger) for that message:
+
+```php
+$consumed = TextCorrelationId::from(value: $message['correlation_id']);
+$consumerLogger = CorrelatedLogger::from(logger: $applicationLogger, correlationId: $consumed);
+$consumerLogger->info('Order shipped.'); # Order shipped. {"correlation_id":"req-abc-123"}
+```
+
+Use `tryFrom` when a message without a valid identifier must still be handled.
 
 ## FAQ
 

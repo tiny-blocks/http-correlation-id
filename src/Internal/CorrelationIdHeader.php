@@ -8,6 +8,7 @@ use Psr\Http\Message\MessageInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use TinyBlocks\Http\CorrelationId\CorrelationId;
 use TinyBlocks\Http\CorrelationId\Exceptions\HeaderNameIsInvalid;
+use TinyBlocks\Http\CorrelationId\TextCorrelationId;
 
 final readonly class CorrelationIdHeader
 {
@@ -28,9 +29,9 @@ final readonly class CorrelationIdHeader
         return new CorrelationIdHeader(name: $name);
     }
 
-    public function readFrom(ServerRequestInterface $request): InboundCorrelationId
+    public function readFrom(ServerRequestInterface $request): ?TextCorrelationId
     {
-        return InboundCorrelationId::from(headerLine: $request->getHeaderLine($this->name));
+        return TextCorrelationId::tryFrom(value: trim($request->getHeaderLine($this->name)));
     }
 
     /**

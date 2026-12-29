@@ -33,7 +33,7 @@
         "psr/http-server-handler": "^1.0",
         "psr/http-server-middleware": "^1.0",
         "psr/log": "^3.0",
-        "ramsey/uuid": "^4.9"
+        "tiny-blocks/uuid": "^1.0"
     },
     "require-dev": {
         "ergebnis/composer-normalize": "^2.54",
