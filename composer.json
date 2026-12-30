@@ -33,15 +33,15 @@
         "psr/http-server-handler": "^1.0",
         "psr/http-server-middleware": "^1.0",
         "psr/log": "^3.0",
-        "tiny-blocks/uuid": "^1.0"
+        "tiny-blocks/uuid": "^1.1"
     },
     "require-dev": {
-        "ergebnis/composer-normalize": "^2.54",
-        "guzzlehttp/psr7": "^3.2",
+        "ergebnis/composer-normalize": "^2.59",
+        "guzzlehttp/psr7": "^3.7",
         "infection/infection": "^0.35",
         "phpstan/phpstan": "^2.4",
-        "phpunit/phpunit": "^13.4",
-        "slevomat/coding-standard": "^8.31",
+        "phpunit/phpunit": "^13.5",
+        "slevomat/coding-standard": "^8.32",
         "squizlabs/php_codesniffer": "^4.0"
     },
     "minimum-stability": "stable",
