@@ -5,38 +5,24 @@
 * [Overview](#overview)
 * [Installation](#installation)
 * [How to use](#how-to-use)
-    + [Registering](#registering)
-        - [Pipeline order](#pipeline-order)
-    + [Configuring](#configuring)
-        - [Custom provider](#custom-provider)
-        - [withHeaderName](#withheadername)
-    + [Identifying](#identifying)
-        - [Reused identifiers](#reused-identifiers)
-        - [Generated identifiers](#generated-identifiers)
-    + [Reading](#reading)
-        - [Request attribute](#request-attribute)
-        - [correlationId](#correlationid)
-        - [TextCorrelationId](#textcorrelationid)
-    + [Logging](#logging)
-        - [CorrelatedLogger](#correlatedlogger)
-    + [Propagating](#propagating)
-        - [HTTP requests](#http-requests)
-        - [Messages](#messages)
+    + [CorrelationIdMiddleware](#correlationidmiddleware)
+    + [CorrelatedLogger](#correlatedlogger)
+    + [CorrelationId](#correlationid)
+    + [TextCorrelationId](#textcorrelationid)
+    + [CorrelationIdProvider](#correlationidprovider)
 * [FAQ](#faq)
 * [License](#license)
 * [Contributing](#contributing)
 
 ## Overview
 
-A PSR-15 middleware that gives every HTTP request a correlation identifier, so one request can be followed through logs
-and across services. It reuses the identifier of the inbound `Correlation-Id` header, or generates one when there is
-none, and returns it in the response.
+[Http Correlation Id](https://tiny-blocks.github.io/http-correlation-id/) gives every HTTP request a correlation
+identifier, so one request can be followed through logs and across services. It is a PSR-15 middleware that reuses the
+identifier of the inbound `Correlation-Id` header, or generates one when there is none, and returns it in the response.
 
 A PSR-3 logger decorator that adds the identifier to every log entry comes with it. The library does not send HTTP
 requests. To carry the identifier to other services, use it with a PSR-18 client, such as the one of
 [tiny-blocks/http](https://github.com/tiny-blocks/http).
-
-Documentation: [tiny-blocks.github.io/http-correlation-id](https://tiny-blocks.github.io/http-correlation-id/)
 
 ## Installation
 
@@ -74,19 +60,27 @@ $middleware = CorrelationIdMiddleware::build();
 $request = new ServerRequest('GET', '/orders', ['Correlation-Id' => 'req-abc-123']);
 $response = $middleware->process($request, $handler);
 
-echo $response->getHeaderLine('Correlation-Id'); # req-abc-123
-echo $response->getBody();                       # Handled req-abc-123.
+$response->getHeaderLine('Correlation-Id'); # req-abc-123
+(string)$response->getBody();               # Handled req-abc-123.
 ```
 
 The examples use the messages of `guzzlehttp/psr7`. Any PSR-7 implementation works. The short examples below use the
-same imports and variables.
+same imports and variables, and the classes of the namespace `TinyBlocks\Http\CorrelationId`.
 
-### Registering
+The exceptions are in `TinyBlocks\Http\CorrelationId\Exceptions`.
 
-#### Pipeline order
+### CorrelationIdMiddleware
 
-Register the middleware so that it runs before every middleware and handler that needs the identifier, the ones that
-log and handle errors included. In Slim, the last middleware added runs first:
+The PSR-15 middleware. Every request that goes through it ends up with one identifier, reused or generated, in three
+places:
+
+- The attribute `CorrelationIdMiddleware::ATTRIBUTE_NAME` of the request that the handler receives, as a
+  [CorrelationId](#correlationid). Read it there in a handler or middleware, which has the request.
+- The `Correlation-Id` header of that request, the name in `CorrelationIdMiddleware::HEADER_NAME`.
+- The same header of the response.
+
+Register the middleware so that it runs before every middleware and handler that needs the identifier, the ones that log
+and handle errors included. In Slim, the last middleware added runs first:
 
 ```php
 $application->add($errorMiddleware);
@@ -94,68 +88,9 @@ $application->add($logMiddleware);
 $application->add($correlationIdMiddleware); # Runs first.
 ```
 
-Create it once and share the instance, because [correlationId](#correlationid) and the logs read the identifier from
+Create it once and share the instance, because
+[CorrelationIdMiddleware::correlationId](#correlationidmiddlewarecorrelationid) and the logs read the identifier from
 the instance that handles the request.
-
-### Configuring
-
-#### Custom provider
-
-`build` takes a `CorrelationIdProvider`, which generates the identifiers in place of UUID v7. It is called only when the
-request has no identifier to reuse. The value must be valid as a header, so without line breaks or control characters.
-
-```php
-<?php
-
-declare(strict_types=1);
-
-use TinyBlocks\Http\CorrelationId\CorrelationId;
-use TinyBlocks\Http\CorrelationId\CorrelationIdMiddleware;
-use TinyBlocks\Http\CorrelationId\CorrelationIdProvider;
-
-final readonly class OrderCorrelationId implements CorrelationId
-{
-    public function __construct(private string $value)
-    {
-    }
-
-    public function toString(): string
-    {
-        return $this->value;
-    }
-}
-
-final readonly class OrderCorrelationIdProvider implements CorrelationIdProvider
-{
-    public function generate(): CorrelationId
-    {
-        return new OrderCorrelationId(value: sprintf('orders-%s', bin2hex(random_bytes(8))));
-    }
-}
-
-# A request without an identifier gets one such as orders-9f86d081884c7d65.
-$middleware = CorrelationIdMiddleware::build(provider: new OrderCorrelationIdProvider());
-```
-
-#### withHeaderName
-
-Returns a copy that uses another header in place of `Correlation-Id`, in requests and in responses. Use it behind a
-proxy that already identifies every request.
-
-```php
-$behindProxy = CorrelationIdMiddleware::build()->withHeaderName(headerName: 'X-Request-ID');
-$response = $behindProxy->process(new ServerRequest('GET', '/orders', ['X-Request-ID' => 'proxy-42']), $handler);
-echo $response->getHeaderLine('X-Request-ID'); # proxy-42
-```
-
-Raises `TinyBlocks\Http\CorrelationId\Exceptions\HeaderNameIsInvalid` when the name is not a token of RFC 9110.
-
-### Identifying
-
-Every request ends up with one identifier, reused or generated. It is in the `Correlation-Id` header of the request that
-the handler receives and of the response.
-
-#### Reused identifiers
 
 The client chooses the value of the header, and that value reaches logs, outbound requests, and the response. It is
 reused only when it follows both rules. Spaces around the value are ignored.
@@ -180,62 +115,53 @@ The identifiers in common use follow them:
 Any other value is replaced by a generated identifier. The request is never refused and no exception is raised. A
 repeated header is replaced too, because its values arrive joined by a comma, which is not accepted.
 
-#### Generated identifiers
+#### CorrelationIdMiddleware::build
 
-A request without an identifier to reuse gets a UUID v7, or the one of your [provider](#custom-provider).
+Creates the middleware. A request without an identifier to reuse gets a UUID v7.
 
 ```php
 $middleware->process(new ServerRequest('GET', '/orders'), $handler)->getHeaderLine('Correlation-Id');
-# 0199c0de-7b1c-7f3a-9c55-2f6f0c1a4e77
+# A UUID v7, such as 0199c0de-7b1c-7f3a-9c55-2f6f0c1a4e77.
 ```
 
-### Reading
+To generate other identifiers, give it a [CorrelationIdProvider](#correlationidprovider) in `provider`.
 
-The identifier is a `CorrelationId`, and `toString()` returns its text.
+#### CorrelationIdMiddleware::withHeaderName
 
-#### Request attribute
+Returns a copy that uses another header in place of `Correlation-Id`, in requests and in responses. Use it behind a
+proxy that already identifies every request.
 
-Use the attribute `CorrelationIdMiddleware::ATTRIBUTE_NAME` in a handler or middleware, which has the request, as in the
-[main example](#how-to-use).
+```php
+$behindProxy = CorrelationIdMiddleware::build()->withHeaderName(headerName: 'X-Request-ID');
+$response = $behindProxy->process(new ServerRequest('GET', '/orders', ['X-Request-ID' => 'proxy-42']), $handler);
+$response->getHeaderLine('X-Request-ID'); # proxy-42
+```
 
-#### correlationId
+The copy shares the instance that [CorrelationIdMiddleware::correlationId](#correlationidmiddlewarecorrelationid)
+returns.
 
-Use it in a service that does not have the request, such as an HTTP client or a message publisher. It always returns the
-same instance, so inject it only once. `toString()` reads the identifier of the request being handled. Between two
-requests it reads the last one, and before the first request an empty text.
+Raises `HeaderNameIsInvalid` when the name is not a token of RFC 9110.
+
+#### CorrelationIdMiddleware::correlationId
+
+Returns the identifier of the request being handled, as a [CorrelationId](#correlationid). Use it in a service that does
+not have the request, such as an HTTP client or a message publisher.
+
+It always returns the same instance, so inject it only once. Its `toString` reads the identifier at that moment. Between
+two requests it reads the last one, and before the first request an empty text. When a request is handled inside another
+one, the identifier of the outer request comes back at the end of the inner one.
 
 ```php
 $correlationId = CorrelationIdMiddleware::build()->correlationId();
-$correlationId->toString(); # An empty text, because no request was handled yet.
+$correlationId->toString() === ''; # true
 ```
 
 **Do not use it when one process handles several requests at the same time.** See the [FAQ](#faq).
 
-#### TextCorrelationId
+### CorrelatedLogger
 
-Creates a `CorrelationId` from a text, where there is no request, as in a worker, a console command, or a test. It
-accepts the same characters as a [reused identifier](#reused-identifiers).
-
-```php
-<?php
-
-declare(strict_types=1);
-
-use TinyBlocks\Http\CorrelationId\TextCorrelationId;
-
-TextCorrelationId::from(value: 'req-abc-123')->toString(); # req-abc-123
-TextCorrelationId::tryFrom(value: 'two words');            # null
-```
-
-`from` raises `TinyBlocks\Http\CorrelationId\Exceptions\CorrelationIdIsInvalid` for any other text, without the text in
-the message.
-
-### Logging
-
-#### CorrelatedLogger
-
-Decorates any PSR-3 logger, and adds the identifier to the context of every entry, under the `correlation_id` key.
-Decorate the logger once and inject the result everywhere.
+Decorates any PSR-3 logger, and adds the identifier to the context of every entry, under the `correlation_id` key. It is
+a PSR-3 logger itself. Decorate the logger once and inject the result everywhere.
 
 ```php
 <?php
@@ -280,42 +206,93 @@ $middleware->process(new ServerRequest('POST', '/orders', ['Correlation-Id' => '
 # Order placed. {"order_id":42,"correlation_id":"req-abc-123"}
 ```
 
+#### CorrelatedLogger::from
+
+Creates the decorator from a PSR-3 logger and a [CorrelationId](#correlationid), which is read again at every entry.
+
 An entry written before the first request has no `correlation_id`. In a long-running process, an entry written between
 two requests carries the identifier of the last one.
 
-### Propagating
+### CorrelationId
 
-#### HTTP requests
+The interface of an identifier. The one that
+[CorrelationIdMiddleware::correlationId](#correlationidmiddlewarecorrelationid) returns,
+[TextCorrelationId](#textcorrelationid), and the ones of your own [CorrelationIdProvider](#correlationidprovider)
+implement it.
 
-Set the `CorrelationIdMiddleware::HEADER_NAME` header, or the one of [withHeaderName](#withheadername), on every request
-sent to another service. `TinyBlocks\Http\Client\HeaderSettingClient` of
-[tiny-blocks/http](https://github.com/tiny-blocks/http) decorates any PSR-18 client, and reads the value each time a
-request is sent. While the value is empty, it does not add the header.
+#### CorrelationId::toString
 
-```php
-$client = HeaderSettingClient::with(client: $psr18Client, headerValues: [
-    CorrelationIdMiddleware::HEADER_NAME => static fn(): string => $correlationId->toString()
-]);
-```
-
-#### Messages
-
-Write the identifier in the message when you publish it, so its consumer can log with the same one.
+Returns the text of the identifier.
 
 ```php
-$message = ['order_id' => 42, 'correlation_id' => $middleware->correlationId()->toString()];
+TextCorrelationId::from(value: 'req-abc-123')->toString(); # req-abc-123
 ```
 
-The consumer creates the identifier with [TextCorrelationId](#textcorrelationid), and a
-[CorrelatedLogger](#correlatedlogger) for that message:
+### TextCorrelationId
+
+A [CorrelationId](#correlationid) made from a text, for where there is no request, as in a worker, a console command, or
+a test. It accepts the texts that [CorrelationIdMiddleware](#correlationidmiddleware) reuses, by the same two rules.
+
+#### TextCorrelationId::from
+
+Creates an identifier from a text.
 
 ```php
-$consumed = TextCorrelationId::from(value: $message['correlation_id']);
-$consumerLogger = CorrelatedLogger::from(logger: $applicationLogger, correlationId: $consumed);
-$consumerLogger->info('Order shipped.'); # Order shipped. {"correlation_id":"req-abc-123"}
+TextCorrelationId::from(value: 'orders.api:42')->toString(); # orders.api:42
 ```
 
-Use `tryFrom` when a message without a valid identifier must still be handled.
+Raises `CorrelationIdIsInvalid` for a text that is not accepted. The message does not have the text.
+
+#### TextCorrelationId::tryFrom
+
+Creates an identifier from a text, and returns `null` where [TextCorrelationId::from](#textcorrelationidfrom) raises.
+
+```php
+TextCorrelationId::tryFrom(value: 'two words'); # null
+```
+
+### CorrelationIdProvider
+
+The interface to implement when the identifiers must not be a UUID v7. Give it to
+[CorrelationIdMiddleware::build](#correlationidmiddlewarebuild).
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use TinyBlocks\Http\CorrelationId\CorrelationId;
+use TinyBlocks\Http\CorrelationId\CorrelationIdMiddleware;
+use TinyBlocks\Http\CorrelationId\CorrelationIdProvider;
+
+final readonly class OrderCorrelationId implements CorrelationId
+{
+    public function __construct(private string $value)
+    {
+    }
+
+    public function toString(): string
+    {
+        return $this->value;
+    }
+}
+
+final readonly class OrderCorrelationIdProvider implements CorrelationIdProvider
+{
+    public function generate(): CorrelationId
+    {
+        return new OrderCorrelationId(value: sprintf('orders-%s', bin2hex(random_bytes(8))));
+    }
+}
+
+# A request without an identifier gets one such as orders-9f86d081884c7d65.
+$middleware = CorrelationIdMiddleware::build(provider: new OrderCorrelationIdProvider());
+```
+
+#### CorrelationIdProvider::generate
+
+Returns a new [CorrelationId](#correlationid). It is called only when the request has no identifier to reuse. The text
+must be valid as the value of a header, so without line breaks or control characters.
 
 ## FAQ
 
@@ -328,6 +305,40 @@ the middleware instance, which holds one identifier.
 |------------------------------------------------------------------|-----------------------------------------------|
 | PHP-FPM, Apache, and workers that handle one request at a time   | Safe.                                         |
 | Several requests at the same time in one process, as with Swoole | Not safe. The requests overwrite one another. |
+
+### 02. How is the identifier sent to another service?
+
+Set the `CorrelationIdMiddleware::HEADER_NAME` header, or the one of
+[CorrelationIdMiddleware::withHeaderName](#correlationidmiddlewarewithheadername), on every request sent to it.
+`TinyBlocks\Http\Client\HeaderSettingClient` of [tiny-blocks/http](https://github.com/tiny-blocks/http) decorates any
+PSR-18 client, and reads the value each time a request is sent. While the value is empty, it does not add the header.
+
+```php
+$client = HeaderSettingClient::with(client: $psr18Client, headerValues: [
+    CorrelationIdMiddleware::HEADER_NAME => static fn(): string => $middleware->correlationId()->toString()
+]);
+```
+
+### 03. How does the consumer of a message log with the same identifier?
+
+Write the identifier in the message when you publish it.
+
+```php
+$message = ['order_id' => 42, 'correlation_id' => $middleware->correlationId()->toString()];
+```
+
+The consumer creates the identifier with [TextCorrelationId::from](#textcorrelationidfrom), and a
+[CorrelatedLogger](#correlatedlogger) for that message:
+
+```php
+$consumed = TextCorrelationId::from(value: $message['correlation_id']);
+$consumerLogger = CorrelatedLogger::from(logger: $applicationLogger, correlationId: $consumed);
+$consumerLogger->info('Order shipped.');
+# Order shipped. {"correlation_id":"req-abc-123"}
+```
+
+Use [TextCorrelationId::tryFrom](#textcorrelationidtryfrom) when a message without a valid identifier must still be
+handled.
 
 ## License
 
