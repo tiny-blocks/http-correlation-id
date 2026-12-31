@@ -85,7 +85,8 @@ and handle errors included. In Slim, the last middleware added runs first:
 ```php
 $application->add($errorMiddleware);
 $application->add($logMiddleware);
-$application->add($correlationIdMiddleware); # Runs first.
+# Runs first.
+$application->add($correlationIdMiddleware);
 ```
 
 Create it once and share the instance, because
@@ -213,6 +214,13 @@ Creates the decorator from a PSR-3 logger and a [CorrelationId](#correlationid),
 An entry written before the first request has no `correlation_id`. In a long-running process, an entry written between
 two requests carries the identifier of the last one.
 
+```php
+$correlationId = CorrelationIdMiddleware::build()->correlationId();
+$workerLogger = CorrelatedLogger::from(logger: $applicationLogger, correlationId: $correlationId);
+$workerLogger->info('Worker started.');
+# Worker started. []
+```
+
 ### CorrelationId
 
 The interface of an identifier. The one that
@@ -293,6 +301,11 @@ $middleware = CorrelationIdMiddleware::build(provider: new OrderCorrelationIdPro
 
 Returns a new [CorrelationId](#correlationid). It is called only when the request has no identifier to reuse. The text
 must be valid as the value of a header, so without line breaks or control characters.
+
+```php
+new OrderCorrelationIdProvider()->generate()->toString();
+# A new text at every call, such as orders-9f86d081884c7d65.
+```
 
 ## FAQ
 
