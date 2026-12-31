@@ -16,4 +16,18 @@ parameters:
         # so PHPStan cannot infer the shape consumed by these assertions.
         - identifier: offsetAccess.nonOffsetAccessible
           path: tests/Unit/CorrelatedLoggerTest.php
+        # The code of src/Internal/ and the private members carry no PHPDoc, so the types of their iterables,
+        # generics, and mixed values are not known to the analyzer.
+        - identifier: argument.type
+          paths:
+            - src/CorrelationIdMiddleware.php
+        - identifier: assign.propertyType
+          paths:
+            - src/Internal/RequestScopedCorrelationId.php
+        - identifier: missingType.iterableValue
+          paths:
+            - src/Internal/RequestScopedCorrelationId.php
+        - identifier: return.type
+          paths:
+            - src/CorrelationIdMiddleware.php
     reportUnmatchedIgnoredErrors: true

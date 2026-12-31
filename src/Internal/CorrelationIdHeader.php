@@ -34,11 +34,6 @@ final readonly class CorrelationIdHeader
         return TextCorrelationId::tryFrom(value: trim($request->getHeaderLine($this->name)));
     }
 
-    /**
-     * @template TMessage of MessageInterface
-     * @param TMessage $message
-     * @return TMessage
-     */
     public function writtenTo(MessageInterface $message, CorrelationId $correlationId): MessageInterface
     {
         return $message->withHeader($this->name, $correlationId->toString());

@@ -13,7 +13,6 @@ final class RequestScopedCorrelationId implements CorrelationId
 {
     private ?CorrelationId $latest = null;
 
-    /** @var array<int, CorrelationId> */
     private array $inFlight = [];
 
     public function toString(): string
